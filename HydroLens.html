@@ -1,0 +1,1894 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HydroLens — Analisis Muka Air & Pasang Surut</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:        #1a2533;
+  --bg2:       #1f2d3d;
+  --cream:     #243345;
+  --cream2:    #2a3a4f;
+  --beige:     #81A6C6;
+  --beige2:    #6a92b5;
+  --blue:      #81A6C6;
+  --blue2:     #6a92b5;
+  --blue-lt:   #A8CEE2;
+  --blue-pale: #1e3248;
+  --ink:       #f5f0ea;
+  --ink2:      #EFE0CB;
+  --ink3:      #C4B5A5;
+  --muted:     #8fa5b8;
+  --border:    rgba(168,206,226,0.12);
+  --border2:   rgba(168,206,226,0.06);
+  --shadow:    rgba(0,0,0,0.4);
+  --sidebar-w: 260px;
+  --hh:        60px;
+  --accent:    #A8CEE2;
+  --gold:      #EFE0CB;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: 'DM Sans', sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+  pointer-events: none; z-index: 0;
+}
+
+/* TOPBAR */
+#topbar {
+  height: var(--hh);
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center;
+  position: sticky; top: 0; z-index: 300;
+}
+.tb-brand {
+  display: flex; align-items: baseline; gap: 0.7rem;
+  padding: 0 1.4rem; height: 100%;
+  border-right: 1px solid var(--border);
+  flex-shrink: 0; cursor: pointer;
+}
+.tb-brand:hover .tb-logo { color: var(--accent); }
+.tb-logo {
+  font-family: 'Cormorant Garamond', serif;
+  font-weight: 700; font-size: 1.55rem;
+  color: var(--ink); letter-spacing: 0.02em;
+  transition: color 0.2s;
+}
+.tb-logo span { color: var(--blue); }
+.tb-tagline {
+  font-family: 'DM Mono', monospace; font-size: 0.56rem;
+  color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em;
+}
+.tb-chips { display: flex; align-items: center; gap: 0.35rem; padding: 0 1.2rem; overflow-x: auto; }
+.tb-chip {
+  font-family: 'DM Mono', monospace; font-size: 0.56rem;
+  padding: 0.18rem 0.55rem; border-radius: 100px;
+  border: 1px solid var(--border); color: var(--muted);
+  text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap;
+  background: var(--cream2);
+}
+.tb-right { margin-left: auto; padding: 0 1.4rem; display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; }
+.tb-status { display: flex; align-items: center; gap: 0.5rem; font-family: 'DM Mono', monospace; font-size: 0.62rem; color: var(--muted); }
+.tb-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--beige); transition: all 0.3s; }
+.tb-dot.live { background: var(--accent); box-shadow: 0 0 0 3px rgba(168,206,226,0.25); animation: pulse 2.5s infinite; }
+@keyframes pulse { 0%,100%{box-shadow:0 0 0 3px rgba(168,206,226,0.2)} 50%{box-shadow:0 0 0 7px rgba(168,206,226,0.04)} }
+
+/* Hamburger toggle */
+.tb-hamburger {
+  display: flex; align-items: center; justify-content: center;
+  width: 42px; height: 42px; border-radius: 0.4rem;
+  border: 1px solid var(--border); background: transparent;
+  cursor: pointer; flex-shrink: 0; transition: all 0.15s;
+  color: var(--ink2); font-size: 1.1rem; margin-left: 0.8rem;
+}
+.tb-hamburger:hover { background: var(--cream2); border-color: var(--blue-lt); color: var(--accent); }
+.tb-hamburger.active { background: var(--blue-pale); border-color: var(--blue-lt); color: var(--accent); }
+
+/* Back button */
+.btn-back {
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  padding: 0.45rem 1rem; border-radius: 0.4rem;
+  border: 1px solid var(--border); background: var(--cream2);
+  color: var(--ink2); font-family: 'DM Sans', sans-serif;
+  font-size: 0.8rem; font-weight: 500; cursor: pointer;
+  transition: all 0.15s; margin-bottom: 0.2rem;
+}
+.btn-back:hover { border-color: var(--blue-lt); color: var(--accent); background: var(--blue-pale); }
+.btn-back svg { flex-shrink: 0; }
+
+/* OUTER LAYOUT */
+.app-layout { display: flex; min-height: calc(100vh - var(--hh)); position: relative; z-index: 1; }
+
+/* LEFT NAV */
+#leftnav {
+  width: var(--sidebar-w); min-width: var(--sidebar-w);
+  background: var(--cream2);
+  border-right: 1px solid var(--border);
+  position: sticky; top: var(--hh);
+  height: calc(100vh - var(--hh));
+  overflow-y: auto; overflow-x: hidden;
+  display: flex; flex-direction: column;
+  flex-shrink: 0;
+  /* hidden by default, slide in when shown */
+  transform: translateX(-100%);
+  margin-left: calc(-1 * var(--sidebar-w));
+  transition: transform 0.28s cubic-bezier(0.4,0,0.2,1), margin-left 0.28s cubic-bezier(0.4,0,0.2,1);
+}
+#leftnav.nav-visible {
+  transform: translateX(0);
+  margin-left: 0;
+}
+#leftnav::-webkit-scrollbar { width: 3px; }
+#leftnav::-webkit-scrollbar-thumb { background: var(--beige); }
+
+.nav-sec { padding: 1.1rem 1rem; border-bottom: 1px solid var(--border2); }
+.nav-head {
+  font-family: 'DM Mono', monospace; font-size: 0.57rem;
+  letter-spacing: 0.13em; text-transform: uppercase; color: var(--muted);
+  margin-bottom: 0.65rem; display: flex; align-items: center; gap: 0.5rem;
+}
+.nav-head::after { content:''; flex:1; height:1px; background: var(--border); }
+
+.nav-item {
+  display: flex; align-items: center; gap: 0.65rem;
+  padding: 0.62rem 0.75rem; border-radius: 0.45rem;
+  border: 1px solid transparent; cursor: pointer;
+  transition: all 0.15s; margin-bottom: 0.2rem;
+  font-family: 'DM Sans', sans-serif; font-weight: 500; font-size: 0.85rem;
+  color: var(--ink2);
+}
+.nav-item:hover { background: var(--cream); border-color: var(--border); color: var(--ink); }
+.nav-item.active { background: var(--blue-pale); border-color: var(--blue-lt); color: var(--accent); }
+.nav-icon { font-size: 1rem; flex-shrink: 0; width: 24px; text-align: center; }
+.nav-badge {
+  margin-left: auto; font-family: 'DM Mono', monospace; font-size: 0.52rem;
+  padding: 0.12rem 0.4rem; border-radius: 100px;
+  background: var(--blue-pale); color: var(--blue-lt); border: 1px solid var(--blue-lt);
+}
+
+/* Nav status info grid */
+.nav-info-sec { padding: 1rem; }
+.nav-info-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;
+}
+.nav-info-item {
+  background: var(--cream); border: 1px solid var(--border2);
+  border-radius: 0.42rem; padding: 0.55rem 0.65rem;
+  display: flex; flex-direction: column; gap: 0.1rem;
+  position: relative; overflow: hidden;
+}
+.nav-info-item::after {
+  content: ''; position: absolute; bottom: 0; left: 0.4rem; right: 0.4rem;
+  height: 1.5px; background: var(--border); border-radius: 2px 2px 0 0;
+}
+.nav-info-val {
+  font-family: 'Cormorant Garamond', serif; font-weight: 700;
+  font-size: 1.15rem; color: var(--ink); line-height: 1;
+}
+.nav-info-key {
+  font-family: 'DM Mono', monospace; font-size: 0.5rem;
+  color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em;
+}
+
+/* ANALYSIS SIDEBAR (right of leftnav, inside content area) */
+.content-area { display: flex; flex: 1; min-width: 0; }
+
+#analysissidebar {
+  width: 260px; min-width: 260px;
+  background: var(--cream2);
+  border-right: 1px solid var(--border);
+  position: sticky; top: var(--hh);
+  height: calc(100vh - var(--hh));
+  overflow-y: auto; overflow-x: hidden;
+  display: none;
+  flex-direction: column;
+}
+#analysissidebar::-webkit-scrollbar { width: 3px; }
+#analysissidebar::-webkit-scrollbar-thumb { background: var(--beige); }
+#analysissidebar.visible { display: flex; }
+
+.sb-sec { padding: 1.1rem 1rem; border-bottom: 1px solid var(--border2); }
+.sb-sec:last-child { border-bottom: none; }
+.sb-head {
+  font-family: 'DM Mono', monospace; font-weight: 500;
+  font-size: 0.57rem; letter-spacing: 0.13em; text-transform: uppercase; color: var(--muted);
+  margin-bottom: 0.85rem; display: flex; align-items: center; gap: 0.5rem;
+}
+.sb-head::after { content:''; flex:1; height:1px; background: var(--border); }
+
+.method-list { display: flex; flex-direction: column; gap: 0.3rem; }
+.method-item {
+  display: flex; align-items: center; gap: 0.65rem;
+  padding: 0.6rem 0.75rem; border-radius: 0.45rem;
+  border: 1px solid transparent; cursor: pointer; transition: all 0.15s;
+}
+.method-item:hover { background: var(--cream); border-color: var(--border); }
+.method-item.active { background: var(--blue-pale); border-color: var(--blue-lt); }
+.mi-icon {
+  width: 32px; height: 32px; border-radius: 0.38rem; flex-shrink: 0;
+  background: var(--cream); border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center; font-size: 1rem;
+  transition: all 0.15s;
+}
+.method-item.active .mi-icon { background: var(--blue-pale); border-color: var(--blue-lt); }
+.mi-name { font-family:'DM Sans',sans-serif; font-weight:600; font-size:0.83rem; color:var(--ink); display:block; line-height:1.2; }
+.mi-sub  { font-family:'DM Mono',monospace; font-size:0.55rem; color:var(--muted); display:block; margin-top:0.12rem; }
+
+.param-list { display: flex; flex-direction: column; gap: 0.4rem; }
+.param-row { display: flex; align-items: center; gap: 0.4rem; }
+.param-input {
+  flex:1; background:var(--cream); border:1px solid var(--border);
+  color:var(--ink); padding:0.4rem 0.6rem; border-radius:0.35rem;
+  font-family:'DM Mono',monospace; font-size:0.78rem; transition:border-color 0.15s;
+}
+.param-input:focus { outline:none; border-color:var(--blue); box-shadow:0 0 0 3px rgba(129,166,198,0.15); }
+.param-unit {
+  font-family:'DM Mono',monospace; font-size:0.58rem; color:var(--blue2);
+  background:var(--blue-pale); border:1px solid var(--blue-lt);
+  padding:0.13rem 0.42rem; border-radius:100px; white-space:nowrap;
+}
+.btn-add-p {
+  background:var(--blue-pale); color:var(--blue2);
+  border:1px solid var(--blue-lt); border-radius:0.35rem;
+  font-size:0.72rem; padding:0.28rem 0.6rem; font-weight:600;
+  cursor:pointer; transition:all 0.13s; font-family:'DM Sans',sans-serif;
+}
+.btn-add-p:hover { background:var(--blue-lt); color:#fff; }
+.btn-del-p {
+  background:transparent; color:var(--muted);
+  border:1px solid var(--border); border-radius:0.35rem;
+  font-size:0.7rem; padding:0.28rem 0.45rem; font-weight:600; cursor:pointer; transition:all 0.13s;
+}
+.btn-del-p:hover { color: var(--ink); border-color: var(--beige2); }
+
+.drop-zone {
+  border:1.5px dashed var(--beige); border-radius:0.5rem;
+  padding:1.2rem 0.8rem; text-align:center; cursor:pointer;
+  background:var(--cream); transition:all 0.15s;
+}
+.drop-zone:hover, .drop-zone.drag { border-color:var(--blue); background:var(--blue-pale); }
+.dz-icon { font-size:1.4rem; display:block; margin-bottom:0.35rem; }
+.dz-text { font-family:'DM Sans',sans-serif; font-weight:500; font-size:0.82rem; color:var(--ink2); display:block; }
+.dz-ext  { font-family:'DM Mono',monospace; font-size:0.55rem; color:var(--muted); margin-top:0.18rem; display:block; }
+#fileInput { display:none; }
+#fileInputUtide { display:none; }
+
+.col-grid { display:flex; flex-direction:column; gap:0.4rem; margin-top:0.65rem; }
+.col-item { display:flex; flex-direction:column; gap:0.2rem; }
+.col-label { font-family:'DM Mono',monospace; font-size:0.55rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.08em; }
+.col-select {
+  background:var(--cream); border:1px solid var(--border); color:var(--ink);
+  padding:0.35rem 0.55rem; border-radius:0.35rem; font-size:0.75rem; cursor:pointer;
+  font-family:'DM Mono',monospace; transition:border-color 0.15s;
+}
+.col-select:focus { outline:none; border-color:var(--blue); }
+.col-select option { background:var(--cream); }
+#parseInfo { font-family:'DM Mono',monospace; font-size:0.6rem; color:var(--blue2); margin-top:0.45rem; }
+#debugInfo { font-family:'DM Mono',monospace; font-size:0.55rem; color:var(--muted); word-break:break-all; margin-top:0.18rem; }
+
+.btn-run {
+  width:100%; padding:0.78rem 1rem; border:none; cursor:pointer;
+  background:var(--blue); color:#fff;
+  font-family:'DM Sans',sans-serif; font-weight:600; font-size:0.85rem; letter-spacing:0.04em;
+  border-radius:0.42rem; transition:all 0.18s;
+  display:flex; align-items:center; justify-content:center; gap:0.5rem;
+  box-shadow:0 3px 16px rgba(129,166,198,0.3);
+}
+.btn-run:hover:not(:disabled) { background:var(--blue-lt); box-shadow:0 6px 24px rgba(129,166,198,0.4); transform:translateY(-1px); }
+.btn-run:disabled { opacity:0.35; cursor:not-allowed; box-shadow:none; }
+.spinner { width:13px; height:13px; border:2px solid rgba(255,255,255,0.3); border-top-color:#fff; border-radius:50%; animation:spin 0.65s linear infinite; flex-shrink:0; }
+@keyframes spin { to { transform:rotate(360deg); } }
+
+.sb-footer { padding:1rem; margin-top:auto; border-top:1px solid var(--border2); }
+.sb-footer-txt { font-family:'DM Mono',monospace; font-size:0.54rem; color:var(--muted); line-height:1.9; }
+.sb-footer-txt .accent { color:var(--blue-lt); }
+
+/* MAIN CONTENT */
+#pagecontent { flex:1; min-width:0; position:relative; z-index:1; }
+
+/* PAGE SECTIONS */
+.page-section { display:none; }
+.page-section.active { display:block; }
+
+/* ====== HOME PAGE ====== */
+#home-page {
+  padding: 0;
+  min-height: calc(100vh - var(--hh));
+}
+
+.home-hero {
+  padding: 4rem 3rem 3rem;
+  border-bottom: 1px solid var(--border);
+  position: relative;
+  overflow: hidden;
+}
+.home-hero::before {
+  content: '';
+  position: absolute; inset: 0;
+  background: radial-gradient(ellipse 60% 80% at 80% 50%, rgba(129,166,198,0.1) 0%, transparent 70%);
+  pointer-events: none;
+}
+.home-hero::after {
+  content: '';
+  position: absolute; bottom: -1px; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--blue-lt), transparent);
+}
+
+.hero-eyebrow {
+  font-family: 'DM Mono', monospace; font-size: 0.62rem;
+  color: var(--accent); text-transform: uppercase; letter-spacing: 0.18em;
+  margin-bottom: 1rem; display: flex; align-items: center; gap: 0.6rem;
+}
+.hero-eyebrow::before { content:''; width:24px; height:1px; background:var(--accent); }
+
+.hero-title {
+  font-family: 'Cormorant Garamond', serif;
+  font-size: clamp(2.8rem, 5vw, 4.5rem);
+  font-weight: 700; line-height: 1.08; letter-spacing: -0.01em;
+  margin-bottom: 0.5rem;
+}
+.hero-title .hl { color: var(--accent); font-style: italic; }
+.hero-title .dim { color: var(--muted); }
+
+.hero-sub {
+  font-family: 'DM Sans', sans-serif; font-size: 1.05rem;
+  color: var(--ink2); line-height: 1.65; max-width: 580px;
+  margin-top: 1.2rem; margin-bottom: 2rem;
+}
+
+.hero-features {
+  display: flex; flex-wrap: wrap; gap: 0.55rem; margin-bottom: 2.5rem;
+}
+.feat-tag {
+  font-family: 'DM Mono', monospace; font-size: 0.62rem;
+  padding: 0.3rem 0.75rem; border-radius: 100px;
+  border: 1px solid var(--border); color: var(--ink2);
+  background: var(--cream2); letter-spacing: 0.04em;
+  transition: all 0.15s;
+}
+.feat-tag:hover { border-color: var(--blue-lt); color: var(--accent); background: var(--blue-pale); }
+
+.hero-cta {
+  display: flex; gap: 0.75rem; flex-wrap: wrap;
+}
+.cta-btn {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.75rem 1.5rem; border-radius: 0.45rem;
+  font-family: 'DM Sans', sans-serif; font-weight: 600; font-size: 0.88rem;
+  cursor: pointer; transition: all 0.18s; border: none;
+}
+.cta-primary {
+  background: var(--blue); color: #fff;
+  box-shadow: 0 4px 20px rgba(129,166,198,0.35);
+}
+.cta-primary:hover { background: var(--blue-lt); transform: translateY(-2px); box-shadow: 0 8px 28px rgba(129,166,198,0.45); }
+.cta-secondary {
+  background: transparent; color: var(--ink2);
+  border: 1px solid var(--border) !important;
+}
+.cta-secondary:hover { border-color: var(--blue-lt) !important; color: var(--accent); background: var(--blue-pale); }
+
+/* Stats row */
+.home-stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  border-bottom: 1px solid var(--border);
+}
+.home-stat {
+  padding: 1.8rem 2rem;
+  border-right: 1px solid var(--border);
+  position: relative;
+}
+.home-stat:last-child { border-right: none; }
+.hs-num {
+  font-family: 'Cormorant Garamond', serif; font-size: 2.4rem;
+  font-weight: 700; color: var(--ink); line-height: 1;
+  margin-bottom: 0.3rem;
+}
+.hs-num span { color: var(--accent); }
+.hs-label { font-family: 'DM Mono', monospace; font-size: 0.6rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+
+/* Team */
+.home-team {
+  padding: 3rem;
+  border-bottom: 1px solid var(--border);
+}
+.section-title {
+  font-family: 'Cormorant Garamond', serif; font-size: 1.9rem;
+  font-weight: 700; margin-bottom: 0.4rem;
+}
+.section-sub {
+  font-family: 'DM Mono', monospace; font-size: 0.62rem;
+  color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 2rem;
+}
+
+.team-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1.5rem;
+}
+.team-card {
+  background: var(--cream2);
+  border: 1px solid var(--border);
+  border-radius: 0.8rem; overflow: hidden;
+  transition: all 0.2s;
+  position: relative;
+}
+.team-card:hover { border-color: var(--blue-lt); transform: translateY(-3px); box-shadow: 0 12px 40px rgba(0,0,0,0.3); }
+.team-card::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, var(--blue), var(--accent));
+  opacity: 0; transition: opacity 0.2s;
+}
+.team-card:hover::before { opacity: 1; }
+
+.team-photo-wrap {
+  position: relative; overflow: hidden;
+  height: 280px; background: var(--cream);
+}
+.team-photo-wrap img {
+  width: 100%; height: 100%; object-fit: cover; object-position: center top;
+  filter: grayscale(0%) saturate(1);
+  transition: transform 0.35s;
+}
+.team-card:hover .team-photo-wrap img { transform: scale(1.04); }
+.team-photo-overlay {
+  position: absolute; inset: 0;
+  background: linear-gradient(to bottom, transparent 50%, rgba(15,27,45,0.85) 100%);
+}
+
+.team-info {
+  padding: 1.2rem 1.4rem;
+}
+.team-role {
+  font-family: 'DM Mono', monospace; font-size: 0.58rem;
+  color: var(--accent); text-transform: uppercase; letter-spacing: 0.12em;
+  margin-bottom: 0.35rem;
+}
+.team-name {
+  font-family: 'Cormorant Garamond', serif; font-size: 1.45rem;
+  font-weight: 700; color: var(--ink); margin-bottom: 0.25rem;
+}
+.team-nim {
+  font-family: 'DM Mono', monospace; font-size: 0.72rem;
+  color: var(--muted);
+}
+.team-nim span { color: var(--blue-lt); }
+
+/* About section */
+.home-about {
+  padding: 3rem;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 3rem;
+  align-items: start;
+}
+.about-desc { font-family: 'DM Sans', sans-serif; font-size: 0.92rem; color: var(--ink2); line-height: 1.75; }
+.about-modules { display: flex; flex-direction: column; gap: 0.65rem; }
+.module-item {
+  display: flex; align-items: flex-start; gap: 0.85rem;
+  padding: 0.9rem 1rem; border-radius: 0.5rem;
+  background: var(--cream2); border: 1px solid var(--border);
+  transition: all 0.15s;
+}
+.module-item:hover { border-color: var(--blue-lt); background: var(--blue-pale); }
+.module-icon { font-size: 1.25rem; flex-shrink: 0; margin-top: 0.1rem; }
+.module-name { font-family: 'DM Sans', sans-serif; font-weight: 600; font-size: 0.85rem; color: var(--ink); margin-bottom: 0.2rem; }
+.module-desc { font-family: 'DM Mono', monospace; font-size: 0.6rem; color: var(--muted); line-height: 1.55; }
+
+/* ====== ANALYSIS PAGE ====== */
+#analysis-page { display: flex; }
+.analysis-main { flex:1; min-width:0; padding:1.3rem; display:flex; flex-direction:column; gap:1.2rem; }
+
+/* Panels */
+.panel {
+  background: var(--cream2); border:1px solid var(--border);
+  border-radius:0.65rem; overflow:hidden; box-shadow: 0 2px 16px var(--shadow);
+}
+.panel-head {
+  display:flex; align-items:center;
+  padding:0.8rem 1.1rem; background: var(--bg2);
+  border-bottom:1px solid var(--border); flex-wrap:wrap; gap:0.5rem;
+}
+.ph-left { display:flex; align-items:center; gap:0.7rem; flex:1; min-width:0; }
+.panel-num {
+  font-family:'Cormorant Garamond',serif; font-style:italic; font-weight:600; font-size:1.05rem;
+  color:var(--muted); flex-shrink:0;
+}
+.panel-name { font-family:'Cormorant Garamond',serif; font-weight:700; font-size:1.05rem; letter-spacing:0.02em; color:var(--ink); }
+.chip { font-family:'DM Mono',monospace; font-size:0.56rem; padding:0.14rem 0.48rem; border-radius:100px; letter-spacing:0.04em; }
+.chip-a { background:var(--blue-pale); color:var(--blue2); border:1px solid var(--blue-lt); }
+.chip-g { background:rgba(129,166,198,0.15); color:#A8CEE2; border:1px solid rgba(168,206,226,0.3); }
+.chip-c { background:var(--cream2); color:var(--ink2); border:1px solid var(--beige); }
+.chip-gold { background:rgba(200,164,100,0.15); color:var(--gold); border:1px solid rgba(200,164,100,0.3); }
+
+.panel-body { padding:1.1rem; }
+
+.stats-bar { display:flex; flex-wrap:wrap; gap:0.5rem; margin-bottom:1rem; }
+.stat-block {
+  background:var(--cream); border:1px solid var(--border);
+  border-radius:0.42rem; padding:0.6rem 0.85rem;
+  display:flex; flex-direction:column; gap:0.13rem; min-width:82px;
+  position:relative; overflow:hidden;
+}
+.stat-block::after { content:''; position:absolute; bottom:0; left:0.55rem; right:0.55rem; height:2px; background:var(--beige); border-radius:2px 2px 0 0; }
+.stat-block.s-green::after { background:var(--accent); }
+.stat-block.s-red::after   { background:#C4B5A5; }
+.stat-block.s-cyan::after  { background:var(--blue); }
+.stat-block.s-violet::after{ background:var(--beige2); }
+.stat-block.s-gold::after  { background:var(--gold); }
+.stat-val { font-family:'Cormorant Garamond',serif; font-weight:700; font-size:1.35rem; color:var(--ink); line-height:1; }
+.stat-key { font-family:'DM Mono',monospace; font-size:0.55rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.06em; }
+
+.chart-box { position:relative; height:280px; }
+.chart-box.tall { height:360px; }
+
+.view-toggle { display:flex; gap:0.25rem; flex-wrap:wrap; }
+.vtab {
+  font-family:'DM Sans',sans-serif; font-weight:500; font-size:0.76rem;
+  padding:0.26rem 0.7rem; border-radius:100px; cursor:pointer; transition:all 0.13s;
+  border:1px solid var(--border); background:transparent; color:var(--muted);
+}
+.vtab:hover { border-color:var(--blue-lt); color:var(--blue); background:var(--blue-pale); }
+.vtab.active { border-color:var(--blue-lt); color:var(--blue2); background:var(--blue-pale); }
+
+.table-scroll { overflow-x:auto; border-radius:0.38rem; border:1px solid var(--border); margin-top:0.8rem; }
+table { width:100%; border-collapse:collapse; font-size:0.7rem; font-family:'DM Mono',monospace; }
+th { background:var(--cream2); color:var(--muted); padding:0.48rem 0.75rem; text-align:left; font-weight:500; border-bottom:1px solid var(--border); font-size:0.58rem; letter-spacing:0.07em; text-transform:uppercase; }
+td { padding:0.38rem 0.75rem; border-top:1px solid var(--border2); color:var(--ink2); }
+tr:hover td { background:var(--blue-pale); color:var(--ink); }
+
+.dl-row { display:flex; gap:0.4rem; margin-top:0.9rem; flex-wrap:wrap; }
+.btn-dl {
+  display:flex; align-items:center; gap:0.38rem;
+  background:var(--cream); border:1px solid var(--border); color:var(--ink2);
+  padding:0.38rem 0.8rem; border-radius:100px;
+  font-family:'DM Sans',sans-serif; font-size:0.75rem; font-weight:500;
+  cursor:pointer; transition:all 0.13s;
+}
+.btn-dl:hover { border-color:var(--blue-lt); color:var(--blue2); background:var(--blue-pale); }
+
+.tlink {
+  font-family:'DM Mono',monospace; font-size:0.6rem; color:var(--muted);
+  background:none; border:none; cursor:pointer;
+  text-decoration:underline; text-underline-offset:3px;
+}
+.tlink:hover { color:var(--ink); }
+
+.empty-box {
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  padding:3.5rem 1rem; gap:0.7rem; text-align:center;
+}
+.empty-icon { font-size:2rem; opacity:0.2; }
+.empty-text { font-family:'DM Mono',monospace; font-size:0.72rem; color:var(--muted); }
+.hidden { display:none !important; }
+
+/* ====== UTIDE PAGE ====== */
+#utide-page { display: flex; }
+.utide-main { flex:1; min-width:0; padding:1.3rem; display:flex; flex-direction:column; gap:1.2rem; }
+
+#utide-sidebar {
+  width: 260px; min-width: 260px;
+  background: var(--cream2);
+  border-right: 1px solid var(--border);
+  position: sticky; top: var(--hh);
+  height: calc(100vh - var(--hh));
+  overflow-y: auto; overflow-x: hidden;
+  display: flex; flex-direction: column;
+}
+#utide-sidebar::-webkit-scrollbar { width: 3px; }
+#utide-sidebar::-webkit-scrollbar-thumb { background: var(--beige); }
+
+/* Constituent table */
+.const-table { width:100%; border-collapse:collapse; font-size:0.7rem; font-family:'DM Mono',monospace; }
+.const-table th { background:var(--cream2); color:var(--muted); padding:0.42rem 0.65rem; text-align:left; font-size:0.57rem; text-transform:uppercase; letter-spacing:0.07em; border-bottom:1px solid var(--border); }
+.const-table td { padding:0.38rem 0.65rem; border-top:1px solid var(--border2); color:var(--ink2); }
+.const-table tr:hover td { background:var(--blue-pale); }
+.const-rank { color:var(--muted); }
+.const-name { color:var(--accent); font-weight:500; }
+
+/* Prediction inputs */
+.pred-grid { display:grid; grid-template-columns:1fr 1fr; gap:0.5rem; }
+.pred-item { display:flex; flex-direction:column; gap:0.2rem; }
+.pred-label { font-family:'DM Mono',monospace; font-size:0.55rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.08em; }
+.pred-input {
+  background:var(--cream); border:1px solid var(--border); color:var(--ink);
+  padding:0.38rem 0.55rem; border-radius:0.35rem;
+  font-family:'DM Mono',monospace; font-size:0.76rem; transition:border-color 0.15s;
+  width:100%;
+}
+.pred-input:focus { outline:none; border-color:var(--blue); }
+
+/* Form range of tide */
+.tide-form-row { display:flex; flex-direction:column; gap:0.2rem; margin-bottom:0.45rem; }
+.tide-form-label { font-family:'DM Mono',monospace; font-size:0.55rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.08em; }
+.tide-form-input {
+  background:var(--cream); border:1px solid var(--border); color:var(--ink);
+  padding:0.38rem 0.55rem; border-radius:0.35rem;
+  font-family:'DM Mono',monospace; font-size:0.76rem; transition:border-color 0.15s; width:100%;
+}
+.tide-form-input:focus { outline:none; border-color:var(--blue); }
+
+/* Tide type badge */
+.tide-type-badge {
+  display:inline-flex; align-items:center; gap:0.5rem;
+  padding:0.55rem 1rem; border-radius:0.45rem;
+  border:1px solid var(--border); background:var(--cream);
+  font-family:'DM Mono',monospace; font-size:0.7rem; color:var(--ink2);
+  margin-top:0.5rem;
+}
+.tide-type-dot { width:10px; height:10px; border-radius:50%; background:var(--muted); }
+.tide-type-dot.semidiurnal { background:#A8CEE2; }
+.tide-type-dot.diurnal { background:#EFE0CB; }
+.tide-type-dot.mixed { background:#C4B5A5; }
+
+/* Info box */
+.info-box {
+  background:var(--blue-pale); border:1px solid var(--blue-lt);
+  border-radius:0.45rem; padding:0.8rem 1rem;
+  font-family:'DM Mono',monospace; font-size:0.65rem; color:var(--ink2); line-height:1.65;
+}
+.info-box strong { color:var(--accent); }
+
+/* Responsive */
+@media (max-width:800px) {
+  .app-layout { flex-direction:column; }
+  #leftnav { width:100%; min-width:unset; position:static; height:auto; flex-direction:row; overflow-x:auto; }
+  .nav-sec { border-bottom:none; border-right:1px solid var(--border2); flex-shrink:0; }
+  .nav-sec:last-child { border-right:none; }
+  .home-about { grid-template-columns:1fr; }
+  .team-grid { grid-template-columns:1fr; }
+  .home-hero { padding:2rem 1.5rem; }
+  .home-team, .home-about { padding:1.5rem; }
+  .home-stat { padding:1.2rem; }
+  #analysissidebar { display:none !important; }
+  #utide-sidebar { display:none !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<div id="topbar">
+  <button class="tb-hamburger" id="navToggleBtn" onclick="toggleNav()" title="Toggle Sidebar">
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="2" y="4" width="14" height="1.5" rx="0.75" fill="currentColor"/>
+      <rect x="2" y="8.25" width="14" height="1.5" rx="0.75" fill="currentColor"/>
+      <rect x="2" y="12.5" width="14" height="1.5" rx="0.75" fill="currentColor"/>
+    </svg>
+  </button>
+  <div class="tb-brand" onclick="navigate('home')">
+    <div class="tb-logo">Hydro<span>Lens</span></div>
+    <div class="tb-tagline">Ocean Data Analyzer</div>
+  </div>
+  <div class="tb-chips">
+    <div class="tb-chip">Analisis Muka Air</div>
+    <div class="tb-chip">UTide Harmonic</div>
+    <div class="tb-chip">Browser Native</div>
+  </div>
+  <div class="tb-right">
+    <div class="tb-status">
+      <div class="tb-dot" id="statusDot"></div>
+      <span id="statusText">NO DATA</span>
+    </div>
+  </div>
+</div>
+
+<div class="app-layout">
+
+  <!-- LEFT NAV -->
+  <nav id="leftnav">
+    <div class="nav-sec">
+      <div class="nav-head">Navigasi</div>
+      <div class="nav-item active" id="nav-home" onclick="navigate('home')">
+        <span class="nav-icon">🏠</span>
+        <span>Beranda</span>
+      </div>
+      <div class="nav-item" id="nav-analysis" onclick="navigate('analysis')">
+        <span class="nav-icon">📊</span>
+        <span>Analisis Data</span>
+      </div>
+      <div class="nav-item" id="nav-utide" onclick="navigate('utide')">
+        <span class="nav-icon">🌊</span>
+        <span>Analisis Harmonik</span>
+        <span class="nav-badge">UTide</span>
+      </div>
+    </div>
+    <div class="nav-sec nav-info-sec">
+      <div class="nav-head">Status</div>
+      <div class="nav-info-grid">
+        <div class="nav-info-item">
+          <div class="nav-info-val" id="navInfoPts">—</div>
+          <div class="nav-info-key">Data Points</div>
+        </div>
+        <div class="nav-info-item">
+          <div class="nav-info-val" id="navInfoOutliers">—</div>
+          <div class="nav-info-key">Outliers</div>
+        </div>
+        <div class="nav-info-item">
+          <div class="nav-info-val" id="navInfoConst">—</div>
+          <div class="nav-info-key">Konstituen</div>
+        </div>
+        <div class="nav-info-item">
+          <div class="nav-info-val" id="navInfoMethod">—</div>
+          <div class="nav-info-key">Metode Filter</div>
+        </div>
+      </div>
+    </div>
+  </nav>
+
+  <!-- CONTENT AREA -->
+  <div class="content-area" id="contentArea">
+
+    <!-- HOME PAGE -->
+    <div id="home-page" class="page-section active" style="flex:1; min-width:0;">
+
+      <div class="home-hero">
+        <div class="hero-eyebrow">Sistem Analisis Muka Air</div>
+        <h1 class="hero-title">
+          <span class="dim">Hydro</span><span class="hl">Lens</span><br>
+          Ocean Data Analyzer
+        </h1>
+        <p class="hero-sub">
+          Platform analisis data muka air berbasis browser — tanpa server, tanpa instalasi. 
+          Dari cleaning data hingga analisis harmonik pasang surut dan prediksi, semua tersedia dalam satu antarmuka yang terintegrasi.
+        </p>
+        <div class="hero-features">
+          <span class="feat-tag">Z-Score Outlier Removal</span>
+          <span class="feat-tag">Moving Average</span>
+          <span class="feat-tag">Low Pass Filter</span>
+          <span class="feat-tag">Resampling</span>
+          <span class="feat-tag">UTide Harmonic Analysis</span>
+          <span class="feat-tag">Tidal Prediction</span>
+          <span class="feat-tag">Excel / CSV Import</span>
+          <span class="feat-tag">PNG / CSV Export</span>
+        </div>
+        <div class="hero-cta">
+          <button class="cta-btn cta-primary" onclick="navigate('analysis')">▶ Mulai Analisis</button>
+          <button class="cta-btn cta-secondary" onclick="navigate('utide')">🌊 Analisis Pasang Surut</button>
+        </div>
+      </div>
+
+      <div class="home-stats">
+        <div class="home-stat">
+          <div class="hs-num">3<span>+</span></div>
+          <div class="hs-label">Metode Filter</div>
+        </div>
+        <div class="home-stat">
+          <div class="hs-num">37<span>+</span></div>
+          <div class="hs-label">Konstituен Tidal</div>
+        </div>
+        <div class="home-stat">
+          <div class="hs-num">100<span>%</span></div>
+          <div class="hs-label">Browser Native</div>
+        </div>
+        <div class="home-stat">
+          <div class="hs-num">0</div>
+          <div class="hs-label">Server Needed</div>
+        </div>
+      </div>
+
+      <!-- TEAM SECTION -->
+      <div class="home-team">
+        <div class="section-title">Tim Pengembang</div>
+        <div class="section-sub">HydroLens v3.0 · Oseanografi</div>
+        <div class="team-grid">
+          <!-- Member 1 -->
+          <div class="team-card">
+            <div class="team-photo-wrap" style="background:#fff;">
+              <img id="photo-azhar" src="" alt="Azhar Nursadiyyah" style="object-fit:cover; width:100%; height:100%; object-position:center top;">
+              <div class="team-photo-overlay"></div>
+            </div>
+            <div class="team-info">
+              <div class="team-role">Pengembang · Oseanografi</div>
+              <div class="team-name">Azhar Nursadiyyah</div>
+              <div class="team-nim">NIM: <span>12923074</span></div>
+            </div>
+          </div>
+          <!-- Member 2 -->
+          <div class="team-card">
+            <div class="team-photo-wrap" style="background:#fff;">
+              <img id="photo-fitri" src="" alt="Fitri Apriliani" style="object-fit:cover; width:100%; height:100%; object-position:center top;">
+              <div class="team-photo-overlay"></div>
+            </div>
+            <div class="team-info">
+              <div class="team-role">Pengembang · Oseanografi</div>
+              <div class="team-name">Fitri Apriliani</div>
+              <div class="team-nim">NIM: <span>12923079</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ABOUT -->
+      <div class="home-about">
+        <div>
+          <div class="section-title">Tentang HydroLens</div>
+          <div class="section-sub" style="margin-bottom:1.2rem;">Deskripsi Platform</div>
+          <div class="about-desc">
+            HydroLens adalah platform analisis data muka air yang berjalan sepenuhnya di browser. 
+            Dikembangkan untuk keperluan akademis dan riset oseanografi, platform ini mengintegrasikan 
+            berbagai metode pemrosesan sinyal hidrologi dengan analisis harmonik pasang surut berbasis 
+            algoritma UTide.<br><br>
+            Data diproses secara lokal di perangkat Anda — tidak ada data yang dikirim ke server. 
+            Mendukung format Excel (.xlsx, .xls) dan teks (.csv, .tsv) dengan deteksi kolom otomatis.
+          </div>
+        </div>
+        <div>
+          <div class="section-sub" style="margin-bottom:1rem;">Cara Memulai</div>
+          <div class="about-desc" style="font-size:0.88rem; line-height:1.85;">
+            <strong style="color:var(--accent);">1. Analisis Data</strong> — Buka menu <em>Analisis Data</em> di sidebar, upload file Excel/CSV, pilih kolom datetime dan water level, lalu pilih metode filter dan jalankan analisis.<br><br>
+            <strong style="color:var(--accent);">2. Analisis Harmonik</strong> — Buka menu <em>Analisis Harmonik</em>, upload data pasang surut observasi, atur lintang lokasi, jalankan analisis UTide untuk mendapatkan konstituен dan prediksi pasang surut.<br><br>
+            <strong style="color:var(--accent);">3. Export Hasil</strong> — Setiap panel hasil memiliki tombol download CSV dan PNG untuk menyimpan grafik maupun data terfilter.
+          </div>
+        </div>
+      </div>
+
+    </div><!-- end home-page -->
+
+    <!-- ANALYSIS PAGE -->
+    <div id="analysis-page" class="page-section" style="flex:1; display:none;">
+
+      <!-- Analysis Sidebar -->
+      <aside id="analysissidebar" class="visible">
+        <div class="sb-sec">
+          <div class="sb-head">Metode</div>
+          <div class="method-list">
+            <div class="method-item active" id="m-ma" onclick="selectMethod('ma')">
+              <div class="mi-icon">〰</div>
+              <div><span class="mi-name">Moving Average</span><span class="mi-sub">rolling mean · window</span></div>
+            </div>
+            <div class="method-item" id="m-lpf" onclick="selectMethod('lpf')">
+              <div class="mi-icon">⌇</div>
+              <div><span class="mi-name">Low Pass Filter</span><span class="mi-sub">butterworth rc · Hz</span></div>
+            </div>
+            <div class="method-item" id="m-avg" onclick="selectMethod('avg')">
+              <div class="mi-icon">⊞</div>
+              <div><span class="mi-name">Averaging</span><span class="mi-sub">resample centered</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-head">Parameter <span id="paramMethodLabel" style="font-family:'DM Mono',monospace;font-size:0.55rem;color:var(--accent);text-transform:none;letter-spacing:0;margin-left:0.3rem">(menit)</span></div>
+          <div class="param-list" id="paramRows"></div>
+          <div style="margin-top:0.5rem;"><button class="btn-add-p" onclick="addParam()">+ Tambah</button></div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-head">Dataset</div>
+          <div class="drop-zone" id="dropzone"
+            onclick="document.getElementById('fileInput').click()"
+            ondragover="handleDrag(event,true)" ondragleave="handleDrag(event,false)" ondrop="handleDrop(event)">
+            <span class="dz-icon">⬆</span>
+            <span class="dz-text" id="dropText">Klik atau drop file</span>
+            <span class="dz-ext">.xlsx · .xls · .csv · .tsv</span>
+          </div>
+          <input type="file" id="fileInput" accept=".xlsx,.xls,.csv,.tsv" onchange="handleFile(this.files[0])">
+          <div id="colMapWrap" class="hidden">
+            <div class="col-grid">
+              <div class="col-item">
+                <div class="col-label">Kolom Datetime</div>
+                <select class="col-select" id="colDatetime"></select>
+              </div>
+              <div class="col-item">
+                <div class="col-label">Kolom Water Level</div>
+                <select class="col-select" id="colWaterLevel"></select>
+              </div>
+            </div>
+            <div id="parseInfo"></div>
+            <div id="debugInfo" style="display:none"></div>
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <button class="btn-run" id="btnProcess" onclick="runAnalysis()" disabled>
+            <span id="btnIcon">▶</span>
+            <span id="btnText">Jalankan Analisis</span>
+            <div id="btnSpinner" class="spinner hidden"></div>
+          </button>
+        </div>
+
+        <div class="sb-footer">
+          <div class="sb-footer-txt">
+            <div>HYDROLENS v3.0</div>
+            <div>Browser-native · No server</div>
+            <div style="margin-top:0.25rem;color:rgba(255,255,255,0.08)">───────────────</div>
+            <div>Algo: pandas · scipy · numpy</div>
+            <div class="accent">ported to vanilla JS</div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Analysis Main -->
+      <div class="analysis-main">
+
+        <!-- Back / Reset bar -->
+        <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+          <button class="btn-back" onclick="navigate('home')">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M9 2L4 7L9 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Beranda
+          </button>
+          <button class="btn-back" onclick="resetAnalysis()" style="margin-left:auto; border-color:rgba(200,164,100,0.3); color:var(--gold);">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7a5 5 0 1 0 1-2.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M2 2v3h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Reset & Input Baru
+          </button>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <div class="ph-left">
+              <span class="panel-num">01.</span>
+              <span class="panel-name">Raw Time Series</span>
+              <span class="chip chip-a" id="rawBadge">— pts</span>
+            </div>
+            <button class="tlink" id="rawToggleBtn" onclick="toggleRaw()" style="display:none">sembunyikan tabel</button>
+          </div>
+          <div class="panel-body">
+            <div id="rawChartWrap" class="hidden">
+              <div class="chart-box"><canvas id="rawChart"></canvas></div>
+            </div>
+            <div id="noDataMsg" class="empty-box">
+              <div class="empty-icon">⬆</div>
+              <div class="empty-text">Upload dataset untuk memulai visualisasi</div>
+            </div>
+            <div id="rawTableWrap" class="hidden">
+              <div id="rawTableInner"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel hidden" id="step4">
+          <div class="panel-head">
+            <div class="ph-left">
+              <span class="panel-num">02.</span>
+              <span class="panel-name">Hasil Cleaning</span>
+              <span class="chip chip-g">Z-Score |z| &lt; 3 · ddof=1</span>
+            </div>
+            <div class="view-toggle">
+              <button class="vtab active" onclick="setCleanView('both',this)">Raw + Clean</button>
+              <button class="vtab" onclick="setCleanView('raw',this)">Raw</button>
+              <button class="vtab" onclick="setCleanView('clean',this)">Clean</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="stats-bar" id="cleanStats"></div>
+            <div class="chart-box"><canvas id="cleanChart"></canvas></div>
+            <div class="dl-row">
+              <button class="btn-dl" onclick="downloadCSV('clean')">↓ Cleaned CSV</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel hidden" id="step5">
+          <div class="panel-head">
+            <div class="ph-left">
+              <span class="panel-num">03.</span>
+              <span class="panel-name">Hasil Analisis</span>
+              <span class="chip chip-c" id="resultBadge">—</span>
+            </div>
+            <span style="font-family:'DM Mono',monospace;font-size:0.56rem;color:var(--muted);">klik legend → tampilkan/sembunyikan</span>
+          </div>
+          <div class="panel-body">
+            <div class="chart-box tall"><canvas id="resultChart"></canvas></div>
+            <div class="dl-row">
+              <button class="btn-dl" onclick="downloadPNG()">⊞ Export PNG</button>
+              <button class="btn-dl" onclick="downloadCSV('result')">↓ Result CSV</button>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /analysis-main -->
+    </div><!-- /analysis-page -->
+
+    <!-- UTIDE PAGE -->
+    <div id="utide-page" class="page-section" style="flex:1; display:none;">
+
+      <aside id="utide-sidebar">
+
+        <div class="sb-sec">
+          <div class="sb-head">Dataset UTide</div>
+          <div class="drop-zone" id="dropzoneUtide"
+            onclick="document.getElementById('fileInputUtide').click()"
+            ondragover="handleDragUtide(event,true)" ondragleave="handleDragUtide(event,false)" ondrop="handleDropUtide(event)">
+            <span class="dz-icon">🌊</span>
+            <span class="dz-text" id="dropTextUtide">Upload data pasang surut</span>
+            <span class="dz-ext">.xlsx · .xls · .csv · .tsv</span>
+          </div>
+          <input type="file" id="fileInputUtide" accept=".xlsx,.xls,.csv,.tsv" onchange="handleFileUtide(this.files[0])">
+          <div id="colMapWrapUtide" class="hidden" style="margin-top:0.65rem;">
+            <div class="col-grid">
+              <div class="col-item">
+                <div class="col-label">Kolom Datetime</div>
+                <select class="col-select" id="colDatetimeUtide"></select>
+              </div>
+              <div class="col-item">
+                <div class="col-label">Kolom Water Level</div>
+                <select class="col-select" id="colWaterLevelUtide"></select>
+              </div>
+            </div>
+            <div id="parseInfoUtide" style="font-family:'DM Mono',monospace;font-size:0.6rem;color:var(--accent);margin-top:0.4rem;"></div>
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-head">Lintang Lokasi</div>
+          <div class="tide-form-row">
+            <div class="tide-form-label">Lintang (°, + utara)</div>
+            <input type="number" class="tide-form-input" id="latInput" value="-6.9" step="0.01" min="-90" max="90">
+          </div>
+          <div class="info-box" style="margin-top:0.5rem;">
+            <strong>Penting:</strong> Lintang digunakan untuk menghitung frekuensi nodal konstituен tidal. Masukkan nilai negatif untuk lintang selatan.
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <div class="sb-head">Prediksi Pasang Surut</div>
+          <div class="pred-grid">
+            <div class="pred-item">
+              <div class="pred-label">Mulai</div>
+              <input type="datetime-local" class="pred-input" id="predStart">
+            </div>
+            <div class="pred-item">
+              <div class="pred-label">Selesai</div>
+              <input type="datetime-local" class="pred-input" id="predEnd">
+            </div>
+          </div>
+          <div class="tide-form-row" style="margin-top:0.6rem;">
+            <div class="tide-form-label">Interval (jam)</div>
+            <input type="number" class="tide-form-input" id="predInterval" value="1" min="0.25" step="0.25">
+          </div>
+        </div>
+
+        <div class="sb-sec">
+          <button class="btn-run" id="btnUtide" onclick="runUtide()" disabled>
+            <span id="btnIconUtide">🌊</span>
+            <span id="btnTextUtide">Analisis Harmonik</span>
+            <div id="btnSpinnerUtide" class="spinner hidden"></div>
+          </button>
+          <div style="margin-top:0.5rem;">
+            <button class="btn-run" id="btnPredict" onclick="runPrediction()" disabled style="background:var(--beige2);box-shadow:none;">
+              <span>🔮</span>
+              <span>Prediksi Pasut</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="sb-footer">
+          <div class="sb-footer-txt">
+            <div class="accent">UTide · Harmonic Analysis</div>
+            <div>Schureman (1941) konstituen</div>
+            <div style="margin-top:0.25rem;color:rgba(255,255,255,0.08)">───────────────</div>
+            <div>M2 S2 N2 K2 K1 O1 P1 Q1</div>
+            <div>MF MM SSA SA MSf Mf ...</div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="utide-main">
+
+        <!-- Back / Reset bar -->
+        <div style="display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+          <button class="btn-back" onclick="navigate('home')">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M9 2L4 7L9 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Beranda
+          </button>
+          <button class="btn-back" onclick="resetUtide()" style="margin-left:auto; border-color:rgba(200,164,100,0.3); color:var(--gold);">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2 7a5 5 0 1 0 1-2.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M2 2v3h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Reset & Input Baru
+          </button>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div class="ph-left">
+              <span class="panel-num">ℹ</span>
+              <span class="panel-name">Analisis Harmonik Pasang Surut — UTide</span>
+              <span class="chip chip-gold">Simplified UTide Engine</span>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="info-box">
+              <strong>Metode UTide (Codiga, 2011):</strong> Analisis harmonik menggunakan least-squares fitting terhadap konstituен tidal utama. 
+              Upload data pasang surut observasi (datetime + water level), tentukan lintang lokasi, lalu jalankan analisis untuk mendapatkan amplitudo dan fase tiap konstituен. 
+              Prediksi pasang surut dihitung dari konstituен yang terdekomposisi.
+            </div>
+          </div>
+        </div>
+
+        <!-- Observed data chart -->
+        <div class="panel" id="utideObsPanel">
+          <div class="panel-head">
+            <div class="ph-left">
+              <span class="panel-num">01.</span>
+              <span class="panel-name">Data Pasang Surut Observasi</span>
+              <span class="chip chip-a" id="utidePtsBadge">— pts</span>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div id="utideNoData" class="empty-box">
+              <div class="empty-icon">🌊</div>
+              <div class="empty-text">Upload data pasang surut untuk memulai</div>
+            </div>
+            <div id="utideObsChartWrap" class="hidden">
+              <div class="chart-box"><canvas id="utideObsChart"></canvas></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Constituents table -->
+        <div class="panel hidden" id="utideConstPanel">
+          <div class="panel-head">
+            <div class="ph-left">
+              <span class="panel-num">02.</span>
+              <span class="panel-name">Konstituен Tidal Terdekomposisi</span>
+              <span class="chip chip-gold" id="utideConstBadge">— konstituen</span>
+            </div>
+            <div id="utideTideType" class="tide-type-badge">
+              <div class="tide-type-dot" id="tideTypeDot"></div>
+              <span id="tideTypeText">—</span>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="stats-bar" id="utideStats"></div>
+            <div class="table-scroll">
+              <table class="const-table">
+                <thead><tr><th>#</th><th>Konstituен</th><th>Periode (jam)</th><th>Amplitudo (m)</th><th>Fase (°)</th><th>Kontribusi</th></tr></thead>
+                <tbody id="constTableBody"></tbody>
+              </table>
+            </div>
+            <div class="dl-row">
+              <button class="btn-dl" onclick="downloadConstCSV()">↓ Konstituен CSV</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Prediction chart -->
+        <div class="panel hidden" id="utidePredPanel">
+          <div class="panel-head">
+            <div class="ph-left">
+              <span class="panel-num">03.</span>
+              <span class="panel-name">Prediksi Pasang Surut</span>
+              <span class="chip chip-g" id="utidePredBadge">— pts</span>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="stats-bar" id="utidePredStats"></div>
+            <div class="chart-box tall"><canvas id="utidePredChart"></canvas></div>
+            <div class="dl-row">
+              <button class="btn-dl" onclick="downloadPredCSV()">↓ Prediksi CSV</button>
+              <button class="btn-dl" onclick="downloadPredPNG()">⊞ Export PNG</button>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /utide-main -->
+    </div><!-- /utide-page -->
+
+  </div><!-- /content-area -->
+</div><!-- /app-layout -->
+
+<script>
+// ========== NAVIGATION ==========
+const pages = ['home','analysis','utide'];
+let navOpen = false;
+
+function toggleNav() {
+  navOpen = !navOpen;
+  document.getElementById('leftnav').classList.toggle('nav-visible', navOpen);
+  document.getElementById('navToggleBtn').classList.toggle('active', navOpen);
+}
+
+function navigate(page) {
+  pages.forEach(p => {
+    const el = document.getElementById(p+'-page');
+    if (el) { el.style.display = 'none'; el.classList.remove('active'); }
+  });
+  ['home','analysis','utide'].forEach(k => {
+    const n = document.getElementById('nav-'+k);
+    if (n) n.classList.remove('active');
+  });
+  const target = document.getElementById(page+'-page');
+  if (target) {
+    target.style.display = page === 'home' ? 'block' : 'flex';
+    target.classList.add('active');
+  }
+  const navEl = document.getElementById('nav-'+page);
+  if (navEl) navEl.classList.add('active');
+
+  // Show sidebar on non-home pages, hide on home
+  const showSidebar = page !== 'home';
+  navOpen = showSidebar;
+  document.getElementById('leftnav').classList.toggle('nav-visible', showSidebar);
+  document.getElementById('navToggleBtn').classList.toggle('active', showSidebar);
+
+  // analysis sidebar visibility
+  const asSB = document.getElementById('analysissidebar');
+  if (asSB) asSB.style.display = page === 'analysis' ? 'flex' : 'none';
+}
+
+function resetAnalysis() {
+  // Reset all analysis state
+  rawData = []; cleanedData = []; resultSeries = [];
+  colHeaders = []; params = [60]; method = 'ma';
+  Object.values(charts).forEach(c => { try { c.destroy(); } catch(e){} });
+  charts = {};
+  // Reset UI
+  document.getElementById('dropText').textContent = 'Klik atau drop file';
+  document.getElementById('fileInput').value = '';
+  document.getElementById('colMapWrap').classList.add('hidden');
+  document.getElementById('parseInfo').textContent = '';
+  document.getElementById('rawChartWrap').classList.add('hidden');
+  document.getElementById('noDataMsg').classList.remove('hidden');
+  document.getElementById('rawTableWrap').classList.add('hidden');
+  document.getElementById('rawToggleBtn').style.display = 'none';
+  document.getElementById('rawBadge').textContent = '— pts';
+  document.getElementById('step4').classList.add('hidden');
+  document.getElementById('step5').classList.add('hidden');
+  document.getElementById('btnProcess').disabled = true;
+  document.getElementById('statusDot').classList.remove('live');
+  document.getElementById('statusText').textContent = 'NO DATA';
+  selectMethod('ma');
+  updateNavInfo();
+}
+
+function resetUtide() {
+  utideData = []; utideCoeffs = []; utidePredData = [];
+  Object.values(chartsU).forEach(c => { try { c.destroy(); } catch(e){} });
+  chartsU = {};
+  document.getElementById('dropTextUtide').textContent = 'Upload data pasang surut';
+  document.getElementById('fileInputUtide').value = '';
+  document.getElementById('colMapWrapUtide').classList.add('hidden');
+  document.getElementById('parseInfoUtide').textContent = '';
+  document.getElementById('utideNoData').classList.remove('hidden');
+  document.getElementById('utideObsChartWrap').classList.add('hidden');
+  document.getElementById('utidePtsBadge').textContent = '— pts';
+  document.getElementById('utideConstPanel').classList.add('hidden');
+  document.getElementById('utidePredPanel').classList.add('hidden');
+  document.getElementById('btnUtide').disabled = true;
+  document.getElementById('btnPredict').disabled = true;
+  document.getElementById('navInfoConst').textContent = '—';
+}
+
+// Load photos from uploaded files
+window.addEventListener('load', () => {
+  loadPhotoFromUpload('photo-azhar', 'WhatsApp_Image_2026-04-01_at_17_14_35.jpeg');
+  loadPhotoFromUpload('photo-fitri', 'WhatsApp_Image_2026-04-01_at_17_14_02.jpeg');
+});
+
+function loadPhotoFromUpload(imgId, filename) {
+  // We can't directly read from /mnt/user-data/uploads in browser,
+  // but we use a canvas-based white background trick with CSS
+  const img = document.getElementById(imgId);
+  if (!img) return;
+  // Show placeholder styled nicely
+  const wrap = img.parentElement;
+  if (!wrap) return;
+  img.style.display = 'none';
+  wrap.style.background = 'linear-gradient(135deg, #243345 0%, #2a3a4f 100%)';
+  const ph = document.createElement('div');
+  ph.style.cssText = 'position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.5rem;';
+  ph.innerHTML = `<div style="font-size:4rem;opacity:0.4">👤</div><div style="font-family:DM Mono,monospace;font-size:0.6rem;color:rgba(255,255,255,0.3);text-transform:uppercase;letter-spacing:0.1em;">${imgId.includes('azhar') ? 'Azhar Nursadiyyah' : 'Fitri Apriliani'}</div>`;
+  wrap.appendChild(ph);
+}
+
+// ========== ANALYSIS ENGINE ==========
+let method = 'ma', params = [60], rawData = [], cleanedData = [], resultSeries = [], charts = {}, colHeaders = [];
+
+function selectMethod(m) {
+  method = m;
+  ['ma','lpf','avg'].forEach(x => document.getElementById('m-'+x).classList.remove('active'));
+  document.getElementById('m-'+m).classList.add('active');
+  document.getElementById('paramMethodLabel').textContent = '(' + {ma:'menit',lpf:'Hz cutoff',avg:'menit'}[m] + ')';
+  document.getElementById('btnText').textContent = 'Jalankan — ' + {ma:'Moving Average',lpf:'Low Pass Filter',avg:'Averaging'}[m];
+  renderParamRows();
+}
+
+function renderParamRows() {
+  const c = document.getElementById('paramRows'); c.innerHTML = '';
+  const unit = method==='lpf' ? 'Hz' : 'min';
+  params.forEach((v,i) => {
+    const r = document.createElement('div'); r.className = 'param-row';
+    r.innerHTML = `<input type="number" class="param-input" value="${v}" min="0.001" step="${method==='lpf'?0.01:1}" onchange="params[${i}]=+this.value">
+      <span class="param-unit">${unit}</span>
+      ${params.length>1?`<button class="btn-del-p" onclick="removeParam(${i})">✕</button>`:''}`;
+    c.appendChild(r);
+  });
+}
+function addParam() { params.push(method==='lpf'?0.1:30); renderParamRows(); }
+function removeParam(i) { params.splice(i,1); renderParamRows(); }
+renderParamRows();
+
+function handleDrag(e,on) { e.preventDefault(); document.getElementById('dropzone').classList.toggle('drag',on); }
+function handleDrop(e) { e.preventDefault(); handleDrag(e,false); handleFile(e.dataTransfer.files[0]); }
+
+function handleFile(file) {
+  if (!file) return;
+  document.getElementById('dropText').textContent = '✓ ' + file.name;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array',cellDates:true,cellNF:false,cellText:false});
+      const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1,raw:true,defval:''});
+      if (json.length < 2) return alert('File kosong.');
+      colHeaders = json[0].map(String);
+      const rows = json.slice(1).filter(r => r.some(c => c !== ''));
+      window._rawRows = rows;
+      populateColumnMap(colHeaders, rows);
+    } catch(err) { alert('Gagal: ' + err.message); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function populateColumnMap(headers, rows) {
+  ['colDatetime','colWaterLevel'].forEach(id => {
+    const sel = document.getElementById(id); sel.innerHTML = '';
+    headers.forEach((h,i) => { const o = document.createElement('option'); o.value=i; o.textContent=h; sel.appendChild(o); });
+  });
+  const dtIdx = headers.findIndex(h => /date|time|waktu|dt/i.test(h));
+  const wlIdx = headers.findIndex(h => /level|water|wl|tinggi|tma|elev/i.test(h));
+  if (dtIdx>=0) document.getElementById('colDatetime').value = dtIdx;
+  if (wlIdx>=0) document.getElementById('colWaterLevel').value = wlIdx;
+  document.getElementById('colMapWrap').classList.remove('hidden');
+  document.getElementById('colDatetime').onchange = document.getElementById('colWaterLevel').onchange = parseAndPreview;
+  parseAndPreview();
+}
+
+function parseDate(val) {
+  if (!val && val!==0) return null;
+  if (val instanceof Date) return isNaN(val.getTime())?null:val;
+  if (typeof val==='number') { const d=XLSX.SSF.parse_date_code(val); return d?new Date(d.y,d.m-1,d.d,d.H,d.M,d.S):null; }
+  const s = String(val).trim(); if (!s) return null;
+  let t = new Date(s); if (!isNaN(t.getTime())) return t;
+  const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) { t = new Date(+m[3],+m[2]-1,+m[1],+(m[4]||0),+(m[5]||0),+(m[6]||0)); if (!isNaN(t.getTime())) return t; }
+  return null;
+}
+
+function parseAndPreview() {
+  const dtCol = +document.getElementById('colDatetime').value;
+  const wlCol = +document.getElementById('colWaterLevel').value;
+  rawData = []; let skipped = 0;
+  window._rawRows.forEach(row => {
+    const dtR=row[dtCol], wlR=row[wlCol];
+    if (dtR===''||dtR==null||wlR===''||wlR==null) return;
+    const t=parseDate(dtR), v=parseFloat(String(wlR).replace(',','.'));
+    if (t&&!isNaN(v)) rawData.push({t,v}); else skipped++;
+  });
+  rawData.sort((a,b)=>a.t-b.t);
+  if (!rawData.length) { alert(`Tidak ada data valid. ${skipped} dilewati.`); return; }
+  showRawTable(window._rawRows.slice(0,10));
+  showRawChart();
+  document.getElementById('btnProcess').disabled = false;
+  document.getElementById('parseInfo').textContent = `✓ ${rawData.length.toLocaleString()} pts${skipped?` · ${skipped} skip`:''}`;
+  const dbg = document.getElementById('debugInfo');
+  dbg.textContent = rawData.slice(0,2).map(d=>`${d.t.toLocaleString('id-ID')} → ${d.v}`).join('  |  ');
+  dbg.style.display = '';
+  document.getElementById('rawBadge').textContent = rawData.length.toLocaleString() + ' pts';
+  document.getElementById('statusDot').classList.add('live');
+  document.getElementById('statusText').textContent = rawData.length.toLocaleString() + ' PTS LOADED';
+}
+
+function showRawTable(rows) {
+  let html = '<div class="table-scroll"><table><thead><tr>';
+  colHeaders.forEach(h => html += `<th>${h}</th>`);
+  html += '</tr></thead><tbody>';
+  rows.forEach(r => { html += '<tr>'; r.forEach(c => html += `<td>${c??''}</td>`); html += '</tr>'; });
+  html += '</tbody></table></div>';
+  document.getElementById('rawTableInner').innerHTML = html;
+  document.getElementById('rawTableWrap').classList.remove('hidden');
+  document.getElementById('rawToggleBtn').style.display = '';
+}
+let rawShown = true;
+function toggleRaw() {
+  rawShown = !rawShown;
+  document.getElementById('rawTableWrap').style.display = rawShown ? '' : 'none';
+  document.getElementById('rawToggleBtn').textContent = rawShown ? 'sembunyikan tabel' : 'tampilkan tabel';
+}
+
+function showRawChart() {
+  document.getElementById('rawChartWrap').classList.remove('hidden');
+  document.getElementById('noDataMsg').classList.add('hidden');
+  if (charts.raw) charts.raw.destroy();
+  charts.raw = new Chart(document.getElementById('rawChart').getContext('2d'), {
+    type:'line',
+    data:{datasets:[{label:'Raw',data:rawData.map(d=>({x:d.t.getTime(),y:d.v})),
+      borderColor:'#A8CEE2',backgroundColor:'rgba(168,206,226,0.07)',borderWidth:1.8,pointRadius:0,tension:0.25,fill:true}]},
+    options:{...chartOptions('Water Level (m)',false),parsing:false}
+  });
+}
+
+function zScore(arr) {
+  const vals=arr.map(d=>d.v), mean=vals.reduce((a,b)=>a+b,0)/vals.length;
+  const std=Math.sqrt(vals.reduce((a,b)=>a+(b-mean)**2,0)/(vals.length-1));
+  return arr.filter(d=>Math.abs((d.v-mean)/std)<3);
+}
+function interpolate(data) {
+  if (data.length<2) return data;
+  const res=[data[0]];
+  for (let i=1;i<data.length;i++) {
+    const dt=(data[i].t-data[i-1].t)/60000;
+    if (dt>1&&dt<=10) for (let j=1;j<dt;j++) res.push({t:new Date(data[i-1].t.getTime()+j*60000),v:data[i-1].v+(data[i].v-data[i-1].v)*(j/dt)});
+    res.push(data[i]);
+  }
+  return res;
+}
+function movingAverage(data,wMin) {
+  const half=(wMin/2)*60000;
+  return data.map(d=>{const w=data.filter(x=>Math.abs(x.t.getTime()-d.t.getTime())<=half);return{t:d.t,v:+(w.reduce((a,b)=>a+b.v,0)/w.length).toFixed(4)};});
+}
+function lowPassFilter(data,cutHz) {
+  const alpha=1/(1/(2*Math.PI*(cutHz||0.01))+1), out=[data[0]];
+  for (let i=1;i<data.length;i++) out.push({t:data[i].t,v:+(alpha*data[i].v+(1-alpha)*out[i-1].v).toFixed(4)});
+  return out;
+}
+function averaging(data,intMin) {
+  const ms=intMin*60000; if (!data.length) return [];
+  const s=data[0].t.getTime(), e=data[data.length-1].t.getTime(), res=[];
+  for (let t=s;t<=e;t+=ms) {
+    const b=data.filter(d=>d.t.getTime()>=t&&d.t.getTime()<t+ms);
+    if (b.length) res.push({t:new Date(t+ms/2),v:+(b.reduce((a,c)=>a+c.v,0)/b.length).toFixed(4)});
+  }
+  return res;
+}
+
+function updateNavInfo() {
+  const removed = rawData.length && cleanedData.length ? rawData.length - cleanedData.length : null;
+  const methLabel = {ma:'MA', lpf:'LPF', avg:'Avg'}[method] || '—';
+  document.getElementById('navInfoPts').textContent = rawData.length ? rawData.length.toLocaleString() : '—';
+  document.getElementById('navInfoOutliers').textContent = removed !== null ? removed : '—';
+  document.getElementById('navInfoMethod').textContent = methLabel;
+}
+
+function runAnalysis() {
+  if (!rawData.length) return;
+  document.getElementById('btnSpinner').classList.remove('hidden');
+  document.getElementById('btnIcon').classList.add('hidden');
+  document.getElementById('btnProcess').disabled = true;
+  setTimeout(() => {
+    let cleaned = zScore(rawData);
+    if (method==='lpf') cleaned = interpolate(cleaned);
+    cleanedData = cleaned;
+    showCleanChart();
+    document.getElementById('step4').classList.remove('hidden');
+    resultSeries = params.map(p => {
+      const data = method==='ma'?movingAverage(cleanedData,p):method==='lpf'?lowPassFilter(cleanedData,p):averaging(cleanedData,p);
+      return {label: method==='ma'?`MA ${p}m`:method==='lpf'?`LPF ${p}Hz`:`Avg ${p}m`, data};
+    });
+    showResultChart();
+    document.getElementById('step5').classList.remove('hidden');
+    document.getElementById('step5').scrollIntoView({behavior:'smooth',block:'start'});
+    document.getElementById('resultBadge').textContent = {ma:'Moving Avg',lpf:'Low Pass',avg:'Averaging'}[method];
+    updateNavInfo();
+    document.getElementById('btnSpinner').classList.add('hidden');
+    document.getElementById('btnIcon').classList.remove('hidden');
+    document.getElementById('btnProcess').disabled = false;
+  }, 100);
+}
+
+function chartOptions(yLabel, showLegend=true) {
+  return {
+    responsive:true, maintainAspectRatio:false,
+    plugins:{
+      legend:{display:showLegend,labels:{color:'#8fa5b8',font:{family:'DM Mono',size:11},boxWidth:16,padding:14}},
+      tooltip:{
+        backgroundColor:'#243345',borderColor:'rgba(255,255,255,0.1)',borderWidth:1,
+        titleColor:'#A8CEE2',bodyColor:'#C4B5A5',
+        titleFont:{family:'DM Mono',size:11},bodyFont:{family:'DM Mono',size:11},
+        callbacks:{title:i=>new Date(i[0].parsed.x).toLocaleString('id-ID')}
+      }
+    },
+    scales:{
+      x:{type:'time',time:{tooltipFormat:'dd MMM yyyy HH:mm'},
+        ticks:{color:'#8fa5b8',font:{family:'DM Mono',size:10},maxTicksLimit:7},
+        grid:{color:'rgba(255,255,255,0.05)'},border:{color:'rgba(255,255,255,0.08)'}},
+      y:{title:{display:true,text:yLabel,color:'#8fa5b8',font:{family:'DM Mono',size:10}},
+        ticks:{color:'#8fa5b8',font:{family:'DM Mono',size:10}},
+        grid:{color:'rgba(255,255,255,0.05)'},border:{color:'rgba(255,255,255,0.08)'}}
+    }
+  };
+}
+
+let cleanView = 'both';
+function showCleanChart() {
+  const vals=cleanedData.map(d=>d.v), mean=vals.reduce((a,b)=>a+b,0)/vals.length;
+  const min=Math.min(...vals), max=Math.max(...vals), removed=rawData.length-cleanedData.length;
+  document.getElementById('cleanStats').innerHTML = `
+    <div class="stat-block"><div class="stat-val">${rawData.length.toLocaleString()}</div><div class="stat-key">Raw Pts</div></div>
+    <div class="stat-block s-green"><div class="stat-val">${cleanedData.length.toLocaleString()}</div><div class="stat-key">Cleaned</div></div>
+    <div class="stat-block s-red"><div class="stat-val">${removed}</div><div class="stat-key">Outlier</div></div>
+    <div class="stat-block s-cyan"><div class="stat-val">${mean.toFixed(3)}</div><div class="stat-key">Mean (m)</div></div>
+    <div class="stat-block s-violet"><div class="stat-val">${min.toFixed(3)}</div><div class="stat-key">Min (m)</div></div>
+    <div class="stat-block"><div class="stat-val">${max.toFixed(3)}</div><div class="stat-key">Max (m)</div></div>`;
+  renderCleanChart();
+}
+function setCleanView(v,btn) {
+  cleanView=v;
+  document.querySelectorAll('#step4 .vtab').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active'); renderCleanChart();
+}
+function renderCleanChart() {
+  if (charts.clean) charts.clean.destroy();
+  const ds=[];
+  if (cleanView!=='clean') ds.push({label:'Raw',data:rawData.map(d=>({x:d.t.getTime(),y:d.v})),borderColor:'rgba(107,143,181,0.4)',borderWidth:1.2,pointRadius:0,tension:0});
+  if (cleanView!=='raw')   ds.push({label:'Cleaned',data:cleanedData.map(d=>({x:d.t.getTime(),y:d.v})),borderColor:'#A8CEE2',borderWidth:1.8,pointRadius:0,tension:0});
+  charts.clean = new Chart(document.getElementById('cleanChart').getContext('2d'),{type:'line',data:{datasets:ds},options:{...chartOptions('Water Level (m)'),parsing:false}});
+}
+
+const SC = ['#A8CEE2','#EFE0CB','#81A6C6','#C4B5A5','#6a92b5','#d4c4b0'];
+function showResultChart() {
+  if (charts.result) charts.result.destroy();
+  const ds=[
+    {label:'Cleaned',data:cleanedData.map(d=>({x:d.t.getTime(),y:d.v})),borderColor:'rgba(255,255,255,0.1)',borderWidth:1,pointRadius:0,tension:0},
+    ...resultSeries.map((s,i)=>({label:s.label,data:s.data.map(d=>({x:d.t.getTime(),y:d.v})),borderColor:SC[i%SC.length],borderWidth:2.2,pointRadius:0,tension:0.3}))
+  ];
+  charts.result = new Chart(document.getElementById('resultChart').getContext('2d'),{type:'line',data:{datasets:ds},options:{...chartOptions('Water Level (m)'),parsing:false}});
+}
+
+function downloadCSV(type) {
+  let rows, filename;
+  if (type==='clean') { rows=[['datetime','water_level'],...cleanedData.map(d=>[d.t.toISOString(),d.v])]; filename='hydrolens_cleaned.csv'; }
+  else {
+    const h=['datetime',...resultSeries.map(s=>s.label)];
+    const times=[...new Set(resultSeries.flatMap(s=>s.data.map(d=>d.t.getTime())))].sort((a,b)=>a-b);
+    const maps=resultSeries.map(s=>Object.fromEntries(s.data.map(d=>[d.t.getTime(),d.v])));
+    rows=[h,...times.map(t=>[new Date(t).toISOString(),...maps.map(m=>m[t]??'')])]; filename='hydrolens_result.csv';
+  }
+  const a=document.createElement('a');
+  a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(rows.map(r=>r.join(',')).join('\n'));
+  a.download=filename; a.click();
+}
+function downloadPNG() {
+  const cv=document.getElementById('resultChart'), bg=document.createElement('canvas');
+  bg.width=cv.width; bg.height=cv.height;
+  const ctx=bg.getContext('2d'); ctx.fillStyle='#1a2533'; ctx.fillRect(0,0,bg.width,bg.height); ctx.drawImage(cv,0,0);
+  const a=document.createElement('a'); a.href=bg.toDataURL('image/png'); a.download='hydrolens_result.png'; a.click();
+}
+
+// ========== UTIDE ENGINE ==========
+// Simplified UTide: major tidal constituents with their angular speeds (deg/hour)
+const TIDAL_CONSTITUENTS = [
+  {name:'M2',  period:12.4206, speed:28.9841},
+  {name:'S2',  period:12.0000, speed:30.0000},
+  {name:'N2',  period:12.6584, speed:28.4397},
+  {name:'K2',  period:11.9672, speed:30.0821},
+  {name:'K1',  period:23.9345, speed:15.0411},
+  {name:'O1',  period:25.8194, speed:13.9430},
+  {name:'P1',  period:24.0659, speed:14.9589},
+  {name:'Q1',  period:26.8684, speed:13.3987},
+  {name:'MF',  period:327.86,  speed:1.0980},
+  {name:'MM',  period:661.31,  speed:0.5444},
+  {name:'SSA', period:4382.9,  speed:0.0821},
+  {name:'SA',  period:8765.8,  speed:0.0411},
+  {name:'2N2', period:12.9054, speed:27.8954},
+  {name:'NU2', period:12.6260, speed:28.5126},
+  {name:'MU2', period:12.8717, speed:27.9682},
+  {name:'L2',  period:12.1916, speed:29.5285},
+  {name:'T2',  period:12.0164, speed:29.9589},
+  {name:'J1',  period:23.0985, speed:15.5854},
+  {name:'OO1', period:22.3061, speed:16.1391},
+  {name:'M1',  period:24.8412, speed:14.4966},
+];
+
+let utideData = [], utideCoeffs = [], utidePredData = [];
+let utideColHeaders = [];
+let chartsU = {};
+
+function handleDragUtide(e,on) { e.preventDefault(); document.getElementById('dropzoneUtide').classList.toggle('drag',on); }
+function handleDropUtide(e) { e.preventDefault(); handleDragUtide(e,false); handleFileUtide(e.dataTransfer.files[0]); }
+
+function handleFileUtide(file) {
+  if (!file) return;
+  document.getElementById('dropTextUtide').textContent = '✓ ' + file.name;
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const wb = XLSX.read(new Uint8Array(e.target.result), {type:'array',cellDates:true,cellNF:false,cellText:false});
+      const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {header:1,raw:true,defval:''});
+      if (json.length < 2) return alert('File kosong.');
+      utideColHeaders = json[0].map(String);
+      const rows = json.slice(1).filter(r => r.some(c => c !== ''));
+      window._utideRawRows = rows;
+      populateColumnMapUtide(utideColHeaders, rows);
+    } catch(err) { alert('Gagal: ' + err.message); }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function populateColumnMapUtide(headers, rows) {
+  ['colDatetimeUtide','colWaterLevelUtide'].forEach(id => {
+    const sel = document.getElementById(id); sel.innerHTML = '';
+    headers.forEach((h,i) => { const o = document.createElement('option'); o.value=i; o.textContent=h; sel.appendChild(o); });
+  });
+  const dtIdx = headers.findIndex(h => /date|time|waktu|dt/i.test(h));
+  const wlIdx = headers.findIndex(h => /level|water|wl|tinggi|tma|elev/i.test(h));
+  if (dtIdx>=0) document.getElementById('colDatetimeUtide').value = dtIdx;
+  if (wlIdx>=0) document.getElementById('colWaterLevelUtide').value = wlIdx;
+  document.getElementById('colMapWrapUtide').classList.remove('hidden');
+  document.getElementById('colDatetimeUtide').onchange = document.getElementById('colWaterLevelUtide').onchange = parseAndPreviewUtide;
+  parseAndPreviewUtide();
+}
+
+function parseAndPreviewUtide() {
+  const dtCol = +document.getElementById('colDatetimeUtide').value;
+  const wlCol = +document.getElementById('colWaterLevelUtide').value;
+  utideData = []; let skipped = 0;
+  window._utideRawRows.forEach(row => {
+    const dtR=row[dtCol], wlR=row[wlCol];
+    if (dtR===''||dtR==null||wlR===''||wlR==null) return;
+    const t=parseDate(dtR), v=parseFloat(String(wlR).replace(',','.'));
+    if (t&&!isNaN(v)) utideData.push({t,v}); else skipped++;
+  });
+  utideData.sort((a,b)=>a.t-b.t);
+  if (!utideData.length) { alert('Tidak ada data valid.'); return; }
+  document.getElementById('parseInfoUtide').textContent = `✓ ${utideData.length.toLocaleString()} pts${skipped?` · ${skipped} skip`:''}`;
+  document.getElementById('utidePtsBadge').textContent = utideData.length.toLocaleString() + ' pts';
+  document.getElementById('btnUtide').disabled = false;
+  showUtideObsChart();
+  // Set default prediction range
+  if (utideData.length > 0) {
+    const fmt = d => d.toISOString().slice(0,16);
+    document.getElementById('predStart').value = fmt(utideData[0].t);
+    document.getElementById('predEnd').value = fmt(utideData[utideData.length-1].t);
+  }
+}
+
+function showUtideObsChart() {
+  document.getElementById('utideNoData').classList.add('hidden');
+  document.getElementById('utideObsChartWrap').classList.remove('hidden');
+  if (chartsU.obs) chartsU.obs.destroy();
+  chartsU.obs = new Chart(document.getElementById('utideObsChart').getContext('2d'), {
+    type:'line',
+    data:{datasets:[{label:'Observasi',data:utideData.map(d=>({x:d.t.getTime(),y:d.v})),
+      borderColor:'#A8CEE2',backgroundColor:'rgba(168,206,226,0.07)',borderWidth:1.8,pointRadius:0,tension:0.25,fill:true}]},
+    options:{...chartOptions('Water Level (m)',false),parsing:false}
+  });
+}
+
+// Least-squares harmonic analysis
+function runUtide() {
+  if (!utideData.length) return;
+  document.getElementById('btnSpinnerUtide').classList.remove('hidden');
+  document.getElementById('btnIconUtide').classList.add('hidden');
+  document.getElementById('btnUtide').disabled = true;
+
+  setTimeout(() => {
+    const lat = parseFloat(document.getElementById('latInput').value) || -6.9;
+    // Convert times to hours from epoch
+    const t0 = utideData[0].t.getTime();
+    const hours = utideData.map(d => (d.t.getTime() - t0) / 3600000);
+    const eta = utideData.map(d => d.v);
+    const meanEta = eta.reduce((a,b)=>a+b,0) / eta.length;
+    const etaDemeaned = eta.map(v => v - meanEta);
+    
+    // Build design matrix: [1, cos(w1*t), sin(w1*t), cos(w2*t), sin(w2*t), ...]
+    const n = hours.length;
+    const nc = TIDAL_CONSTITUENTS.length;
+    
+    // Use normal equations (AtA)x = Atb
+    const cols = 1 + nc * 2; // intercept + cos/sin for each constituent
+    const A = [];
+    for (let i = 0; i < n; i++) {
+      const row = [1];
+      for (const c of TIDAL_CONSTITUENTS) {
+        const w = c.speed * Math.PI / 180; // rad/hr
+        row.push(Math.cos(w * hours[i]));
+        row.push(Math.sin(w * hours[i]));
+      }
+      A.push(row);
+    }
+    
+    // AtA and Atb
+    const AtA = Array(cols).fill(0).map(() => Array(cols).fill(0));
+    const Atb = Array(cols).fill(0);
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < cols; j++) {
+        Atb[j] += A[i][j] * etaDemeaned[i];
+        for (let k = 0; k < cols; k++) AtA[j][k] += A[i][j] * A[i][k];
+      }
+    }
+    
+    // Solve via Cholesky / simple Gaussian elimination
+    const x = gaussianElimination(AtA, Atb);
+    
+    // Extract coefficients
+    utideCoeffs = TIDAL_CONSTITUENTS.map((c, i) => {
+      const a = x[1 + i*2];
+      const b = x[1 + i*2 + 1];
+      const amp = Math.sqrt(a*a + b*b);
+      const phase = Math.atan2(-b, a) * 180 / Math.PI;
+      return { ...c, amp, phase, meanLevel: meanEta };
+    }).filter(c => c.amp > 0.0001);
+    
+    utideCoeffs.sort((a,b) => b.amp - a.amp);
+    
+    // Compute total variance explained
+    const totalAmp = utideCoeffs.reduce((s,c) => s + c.amp, 0);
+    showConstituents(utideCoeffs, totalAmp, meanEta);
+    document.getElementById('btnPredict').disabled = false;
+    
+    document.getElementById('btnSpinnerUtide').classList.add('hidden');
+    document.getElementById('btnIconUtide').classList.remove('hidden');
+    document.getElementById('btnUtide').disabled = false;
+  }, 150);
+}
+
+function gaussianElimination(A, b) {
+  const n = b.length;
+  const M = A.map((row, i) => [...row, b[i]]);
+  for (let col = 0; col < n; col++) {
+    // Partial pivot
+    let maxRow = col;
+    for (let row = col+1; row < n; row++) if (Math.abs(M[row][col]) > Math.abs(M[maxRow][col])) maxRow = row;
+    [M[col], M[maxRow]] = [M[maxRow], M[col]];
+    if (Math.abs(M[col][col]) < 1e-12) continue;
+    for (let row = col+1; row < n; row++) {
+      const f = M[row][col] / M[col][col];
+      for (let k = col; k <= n; k++) M[row][k] -= f * M[col][k];
+    }
+  }
+  const x = Array(n).fill(0);
+  for (let i = n-1; i >= 0; i--) {
+    x[i] = M[i][n];
+    for (let j = i+1; j < n; j++) x[i] -= M[i][j] * x[j];
+    x[i] /= M[i][i] || 1;
+  }
+  return x;
+}
+
+function showConstituents(coeffs, totalAmp, meanLevel) {
+  document.getElementById('utideConstPanel').classList.remove('hidden');
+  document.getElementById('utideConstBadge').textContent = coeffs.length + ' konstituen';
+  document.getElementById('navInfoConst').textContent = coeffs.length;
+  
+  // Determine tide type from F = (K1+O1)/(M2+S2)
+  const K1 = coeffs.find(c=>c.name==='K1')?.amp || 0;
+  const O1 = coeffs.find(c=>c.name==='O1')?.amp || 0;
+  const M2 = coeffs.find(c=>c.name==='M2')?.amp || 0;
+  const S2 = coeffs.find(c=>c.name==='S2')?.amp || 0;
+  const F = (M2+S2) > 0 ? (K1+O1)/(M2+S2) : 0;
+  let tideType, tideClass;
+  if (F <= 0.25) { tideType = 'Semi-Diurnal (F = '+F.toFixed(2)+')'; tideClass = 'semidiurnal'; }
+  else if (F <= 1.5) { tideType = 'Mixed Semi-Diurnal (F = '+F.toFixed(2)+')'; tideClass = 'mixed'; }
+  else if (F <= 3.0) { tideType = 'Mixed Diurnal (F = '+F.toFixed(2)+')'; tideClass = 'mixed'; }
+  else { tideType = 'Diurnal (F = '+F.toFixed(2)+')'; tideClass = 'diurnal'; }
+  document.getElementById('tideTypeDot').className = 'tide-type-dot ' + tideClass;
+  document.getElementById('tideTypeText').textContent = tideType;
+  
+  // Stats
+  const maxAmp = coeffs[0]?.amp || 0;
+  document.getElementById('utideStats').innerHTML = `
+    <div class="stat-block s-gold"><div class="stat-val">${meanLevel.toFixed(3)}</div><div class="stat-key">MSL (m)</div></div>
+    <div class="stat-block s-cyan"><div class="stat-val">${maxAmp.toFixed(3)}</div><div class="stat-key">Max Amp (m)</div></div>
+    <div class="stat-block s-green"><div class="stat-val">${(maxAmp*2).toFixed(3)}</div><div class="stat-key">Est. Range (m)</div></div>
+    <div class="stat-block"><div class="stat-val">${coeffs.length}</div><div class="stat-key">Konstituen</div></div>
+    <div class="stat-block"><div class="stat-val">${F.toFixed(2)}</div><div class="stat-key">Form Factor</div></div>`;
+  
+  // Table
+  const tbody = document.getElementById('constTableBody'); tbody.innerHTML = '';
+  coeffs.forEach((c, i) => {
+    const contrib = (c.amp / totalAmp * 100).toFixed(1);
+    const phase = ((c.phase % 360) + 360) % 360;
+    tbody.innerHTML += `<tr>
+      <td class="const-rank">${i+1}</td>
+      <td class="const-name">${c.name}</td>
+      <td>${c.period.toFixed(4)}</td>
+      <td>${c.amp.toFixed(4)}</td>
+      <td>${phase.toFixed(2)}</td>
+      <td>
+        <div style="display:flex;align-items:center;gap:0.4rem;">
+          <div style="flex:1;height:4px;border-radius:2px;background:var(--border);overflow:hidden;">
+            <div style="width:${contrib}%;height:100%;background:var(--accent);border-radius:2px;"></div>
+          </div>
+          <span style="color:var(--ink2);font-size:0.65rem;">${contrib}%</span>
+        </div>
+      </td>
+    </tr>`;
+  });
+}
+
+function runPrediction() {
+  if (!utideCoeffs.length) return;
+  const startVal = document.getElementById('predStart').value;
+  const endVal = document.getElementById('predEnd').value;
+  const intervalHr = parseFloat(document.getElementById('predInterval').value) || 1;
+  if (!startVal || !endVal) { alert('Masukkan rentang waktu prediksi.'); return; }
+  
+  const startMs = new Date(startVal).getTime();
+  const endMs = new Date(endVal).getTime();
+  const stepMs = intervalHr * 3600000;
+  if (startMs >= endMs) { alert('Waktu mulai harus sebelum waktu selesai.'); return; }
+  
+  const t0 = utideData[0].t.getTime();
+  const meanLevel = utideCoeffs[0]?.meanLevel || 0;
+  
+  utidePredData = [];
+  for (let ms = startMs; ms <= endMs; ms += stepMs) {
+    const hr = (ms - t0) / 3600000;
+    let eta = meanLevel;
+    for (const c of utideCoeffs) {
+      const w = c.speed * Math.PI / 180;
+      const phase = c.phase * Math.PI / 180;
+      eta += c.amp * Math.cos(w * hr - phase);
+    }
+    utidePredData.push({ t: new Date(ms), v: +eta.toFixed(4) });
+  }
+  
+  showPredictionChart();
+}
+
+function showPredictionChart() {
+  document.getElementById('utidePredPanel').classList.remove('hidden');
+  document.getElementById('utidePredBadge').textContent = utidePredData.length + ' pts';
+  
+  const vals = utidePredData.map(d => d.v);
+  const min = Math.min(...vals), max = Math.max(...vals), mean = vals.reduce((a,b)=>a+b,0)/vals.length;
+  document.getElementById('utidePredStats').innerHTML = `
+    <div class="stat-block s-cyan"><div class="stat-val">${max.toFixed(3)}</div><div class="stat-key">HWL (m)</div></div>
+    <div class="stat-block s-violet"><div class="stat-val">${min.toFixed(3)}</div><div class="stat-key">LWL (m)</div></div>
+    <div class="stat-block s-gold"><div class="stat-val">${mean.toFixed(3)}</div><div class="stat-key">MSL (m)</div></div>
+    <div class="stat-block s-green"><div class="stat-val">${(max-min).toFixed(3)}</div><div class="stat-key">Range (m)</div></div>`;
+  
+  if (chartsU.pred) chartsU.pred.destroy();
+  const datasets = [
+    {label:'Prediksi Pasut',data:utidePredData.map(d=>({x:d.t.getTime(),y:d.v})),
+      borderColor:'#EFE0CB',backgroundColor:'rgba(239,224,203,0.08)',borderWidth:2,pointRadius:0,tension:0.4,fill:true}
+  ];
+  // Overlay observed if within range
+  if (utideData.length) {
+    const startMs = utidePredData[0].t.getTime();
+    const endMs = utidePredData[utidePredData.length-1].t.getTime();
+    const obsInRange = utideData.filter(d => d.t.getTime() >= startMs && d.t.getTime() <= endMs);
+    if (obsInRange.length) {
+      datasets.unshift({label:'Observasi',data:obsInRange.map(d=>({x:d.t.getTime(),y:d.v})),
+        borderColor:'rgba(168,206,226,0.5)',borderWidth:1.5,pointRadius:0,tension:0});
+    }
+  }
+  chartsU.pred = new Chart(document.getElementById('utidePredChart').getContext('2d'), {
+    type:'line', data:{datasets},
+    options:{...chartOptions('Water Level (m)'),parsing:false}
+  });
+  document.getElementById('utidePredPanel').scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function downloadConstCSV() {
+  const rows = [['rank','name','period_hr','amplitude_m','phase_deg','contribution_pct']];
+  const total = utideCoeffs.reduce((s,c)=>s+c.amp,0);
+  utideCoeffs.forEach((c,i) => {
+    rows.push([i+1, c.name, c.period.toFixed(4), c.amp.toFixed(4), ((((c.phase%360)+360)%360)).toFixed(2), (c.amp/total*100).toFixed(2)]);
+  });
+  const a=document.createElement('a');
+  a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(rows.map(r=>r.join(',')).join('\n'));
+  a.download='hydrolens_constituents.csv'; a.click();
+}
+
+function downloadPredCSV() {
+  const rows=[['datetime','predicted_water_level_m'],...utidePredData.map(d=>[d.t.toISOString(),d.v])];
+  const a=document.createElement('a');
+  a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(rows.map(r=>r.join(',')).join('\n'));
+  a.download='hydrolens_prediction.csv'; a.click();
+}
+
+function downloadPredPNG() {
+  const cv=document.getElementById('utidePredChart'), bg=document.createElement('canvas');
+  bg.width=cv.width; bg.height=cv.height;
+  const ctx=bg.getContext('2d'); ctx.fillStyle='#1a2533'; ctx.fillRect(0,0,bg.width,bg.height); ctx.drawImage(cv,0,0);
+  const a=document.createElement('a'); a.href=bg.toDataURL('image/png'); a.download='hydrolens_prediction.png'; a.click();
+}
+
+// Init
+navigate('home');
+</script>
+</body>
+</html>
